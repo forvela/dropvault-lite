@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
@@ -95,16 +95,16 @@ function App() {
   const authHeading = useRef<HTMLHeadingElement>(null);
   const focused = useRef<HTMLInputElement>(null);
 
-  const sync = (serverNow: string) => {
+  const sync = useCallback((serverNow: string) => {
     offset.current = Date.parse(serverNow) - Date.now();
     setNow(Date.now() + offset.current);
-  };
+  }, []);
 
-  async function catalog() {
+  const catalog = useCallback(async () => {
     const data = await api<{ offers: Offer[]; serverNow: string }>('offers');
     setOffers(data.offers);
     sync(data.serverNow);
-  }
+  }, [sync]);
 
   useEffect(() => {
     let mounted = true;
@@ -129,7 +129,7 @@ function App() {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [sync]);
 
   const secs = hold ? remaining(hold.expiresAt, now) : 0;
   useEffect(() => {
@@ -138,7 +138,7 @@ function App() {
       setNotice('Reservation expired. Units are available again.');
       void catalog().catch((e) => setError(String(e.message)));
     }
-  }, [hold, secs]);
+  }, [hold, secs, catalog]);
 
   async function perform(action: () => Promise<void>) {
     setBusy(true);
