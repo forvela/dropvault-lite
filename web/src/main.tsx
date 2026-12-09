@@ -147,8 +147,8 @@ function App(){
         <div className="section-title"><h2 id="browse">Browse drops</h2><button onClick={()=>void perform(catalog)} disabled={busy}>Refresh stock</button></div>
         <div className="sheet filters">
           <label>Search by name<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. Comet"/></label>
-          <label>Game<select value={game} onChange={e=>setGame(e.target.value)}><option value="">All games</option>{[...new Set(offers.map(o=>o.game))].sort().map(g=><option key={g}>{g}</option>)}</select></label>
-          <label>Category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All categories</option>{[...new Set(offers.map(o=>o.category))].sort().map(c=><option key={c}>{c}</option>)}</select></label>
+          <label>Game<select aria-label="Game" value={game} onChange={e=>setGame(e.target.value)}><option value="">All games</option>{[...new Set(offers.map(o=>o.game))].sort().map(g=><option key={g}>{g}</option>)}</select></label>
+          <label>Category<select aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All categories</option>{[...new Set(offers.map(o=>o.category))].sort().map(c=><option key={c}>{c}</option>)}</select></label>
           <label>Opens from (UTC)<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
           <label>Opens through (UTC)<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
           <label className="checkbox"><input type="checkbox" checked={live} onChange={e=>setLive(e.target.checked)}/> Live only</label>
