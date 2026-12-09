@@ -10,6 +10,6 @@
 
 ## 3. User workflow and delivery
 
-- [ ] 3.1 Complete catalog, login, checkout and private purchases.
-- [ ] 3.2 Run a browser walkthrough and a fresh-clone launch.
-- [ ] 3.3 Document decisions, real AI workflow and tested commands.
+- [x] 3.1 Complete catalog, login, checkout and private purchases.
+- [x] 3.2 Run a browser walkthrough and a fresh-clone launch.
+- [x] 3.3 Document decisions, real AI workflow and tested commands.
