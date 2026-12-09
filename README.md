@@ -25,9 +25,12 @@ Try **First Light Bundle**: on a fresh start it opens about 45 seconds after see
 ```sh
 npm test
 npm run spec
+npm run format:check
 ```
 
 The HTTP integration suite creates a separate real PostgreSQL database. The required proofs are 20 successful holds from 200 simultaneous requests and deterministic expiration plus replay-safe webhook delivery. It also checks a pre-opening request, atomic multi-unit holds, private purchases, invalid callback signatures and failure release. The test clock advances in-process, never through an HTTP endpoint. `npm run build` type-checks and builds the React app.
+
+Run `npm run format` to apply the shared Prettier style.
 
 Optional local settings: `PORT` (3000), `HOLD_MINUTES` (5; fractional values help a quick demo), `DATABASE_URL`, `SESSION_SECRET`, and `WEBHOOK_SECRET`. The latter two default to separate ephemeral random secrets. This is a local demo, not a production authentication or payment system.
 

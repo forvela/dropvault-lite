@@ -10,7 +10,9 @@
     "check": "tsc --noEmit",
     "start": "npm run build && node --import tsx scripts/start.ts",
     "test": "node --import tsx --test api/*.test.ts",
-    "spec": "openspec validate build-dropvault --strict"
+    "spec": "openspec validate build-dropvault --strict",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.3.0",
@@ -18,6 +20,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "prettier": "3.10.2",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2"

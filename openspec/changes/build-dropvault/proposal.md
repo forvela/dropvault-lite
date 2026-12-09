@@ -12,6 +12,7 @@ Give players a small, runnable storefront for time-limited game offers without o
 ## Capabilities
 
 ### New Capabilities
+
 - `limited-drops`: Catalog, reservation lifecycle, mock checkout and private orders.
 
 ### Modified Capabilities
