@@ -20,7 +20,6 @@ Development request: Finish the storefront, checkout and purchase history. Verif
 
 Result: verified a fresh local clone with `npm ci`, `npm test`, `npm run spec` and `npm start`: HTTP health, HTML and 40 seeded offers all returned successfully. A separate Chromium walkthrough verified search and four filters, the upcoming-to-live transition, a two-unit payment, a second player's empty purchase history, decline and expiration. The first browser run did not locate the native select through the exact accessible name; the Game and Category controls now expose stable labels and the repeated run passed. Browser tooling was used for local verification only and is not required by the submitted project.
 
-
 ## 4. Appcharge follow-up (2026-12-11)
 
 ### Actual task inputs
@@ -44,3 +43,30 @@ The candidate directed Dotter to work from `main` in the cloud, remove a connect
 - Verified GitHub could read and write a separate smoke-test branch. After the candidate requested cleanup, reset only that branch with a compare-and-set on its known test commit and read back its new head. The follow-up starts from the original `main` commit `2c488b3`, not the smoke commit.
 - Matched the local cloud checkout against that same GitHub commit; cloned it into an isolated working copy and created `appcharge/followup`.
 - Split the requested work into payment/reservation changes and login changes. The implementation uses `refund_pending` rather than late fulfilment, so a capture received after expiry cannot displace another player's hold.
+
+### Login increment
+
+Actual implementation direction sent during the follow-up (excerpt):
+
+> async crypto.scrypt for login verification, bounded simple login rate limit with fair policy (e.g. higher IP limit separate account failed protection, avoid turning 300 different known accounts on same IP into all 429 unless justified; test availability and expected 429 not 500)
+
+- Preserved the existing salt/hash format and moved password derivation to the asynchronous scrypt API. Added separate in-process buckets for the source IP and normalized account identity within that IP. This allows different accounts from one source to sign in while bounding repeat attempts.
+- The first `npm ci --no-fund --no-audit` in the cloud checkout failed because the default npm cache path was unavailable. Used the installed dependencies from the matching lockfile for the focused check.
+- `npm run spec` passed. `node --import tsx --test api/login.integration.test.ts` passed both real-PostgreSQL HTTP tests: 300 simultaneous valid logins returned 200, a health request completed while logins were outstanding, and repeated attempts returned 429 with `Retry-After`.
+
+### Payment and inventory increment
+
+Actual implementation direction sent during the follow-up (excerpt):
+
+> always account paid money: payments table with provider payment ID, amount, status; late success must be durable and create refund_pending order (choose no fulfillment on expiry); stock remains correct; distinct events same payment must not double count, signed raw bytes eventId/paymentId/amountCents with replay table and server-owned price
+
+- Kept the shared offer lock as the stock and per-player serialization point. Added separate event and payment identities, including accounting for a second distinct capture on the same reservation without a second fulfilment.
+- Moved simulation controls to the mock provider. The store requests a checkout, the provider sends a signed server-to-server callback, and the store reloads the reservation and purchase state on return.
+- The verification wrapper recorded the command, output, UTC start/end and exit code. The processes run from the documented entry point were also verified via HTTP. An initial shutdown check showed PostgreSQL could receive the termination signal before the application drained its connections; the launcher was adjusted and the real checkout smoke was repeated through a clean shutdown.
+- The full integration suite covered 20 of 200 stock contention, the three-unit player cap, exact expiry and refund accounting, provider navigation, the legacy schema upgrade, payment/event replay, and the 300-login test. A simulated `refund_pending` never calls a real settlement or refund service.
+
+### Final recorded checks
+
+- Repeated the clean dependency installation with a writable npm cache: `npm ci --no-fund --no-audit` completed and installed 297 packages. No dependency or lockfile change was required.
+- The final verification wrapper ran `npm run test`, `npm run build`, `npm run lint`, `npm run spec`, `npm run format:check`, and `git diff --check`. Every command exited 0. The test runner reported 10 passed and 0 failed against PostgreSQL 17.
+- The documented application startup was exercised over HTTP, including the mock provider in its own process, approval, redirect, recorded purchase, and clean termination. This was an HTTP smoke test, not a new browser walkthrough.

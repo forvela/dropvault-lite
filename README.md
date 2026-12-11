@@ -18,7 +18,7 @@ Seeded players (same password **`demo-dropvault`**):
 - `nova@dropvault.test`
 - `ember@dropvault.test`
 
-Try **First Light Bundle**: on a fresh start it opens about 45 seconds after seeding. To buy immediately, select any live offer, reserve up to three units, and choose **Simulate success**. Sign out and sign in as the other player to check isolation. **Simulate failure** releases the hold. **Refresh stock** reloads availability; the API is authoritative even when a card is stale.
+Try **First Light Bundle**: on a fresh start it opens about 45 seconds after seeding. To buy immediately, select any live offer, reserve up to three units, and open the mock provider checkout. Choose **Simulate success** on the provider page, then return to DropVault. Sign out and sign in as the other player to check isolation. **Simulate failure** on the provider page releases the hold. A successful payment received after expiry appears in purchase history as **Refund pending** rather than selling stock again. **Refresh stock** reloads availability; the API is authoritative even when a card is stale.
 
 ## Verify
 
@@ -29,7 +29,7 @@ npm run format:check
 npm run lint
 ```
 
-The HTTP integration suite creates a separate real PostgreSQL database. The required proofs are 20 successful holds from 200 simultaneous requests and deterministic expiration plus replay-safe webhook delivery. It also checks a pre-opening request, atomic multi-unit holds, private purchases, invalid callback signatures and failure release. The test clock advances in-process, never through an HTTP endpoint. `npm run build` type-checks and builds the React app.
+The HTTP integration suite creates a separate real PostgreSQL database. The integration suite covers inventory contention, per-player limits, late payment accounting, signed webhook delivery and replays, provider checkout, and login concurrency. It also checks pre-opening requests, private purchases, and hold release. The test clock advances in-process, never through an HTTP endpoint. `npm run build` type-checks and builds the React app.
 
 Run `npm run format` to apply the shared Prettier style. ESLint checks TypeScript and React Hooks independently of formatting.
 
@@ -37,9 +37,9 @@ Optional local settings: `PORT` (3000), `HOLD_MINUTES` (5; fractional values hel
 
 ## Layout and scope
 
-- `web/`: React storefront, account and fake payment screens.
-- `api/`: Fastify HTTP endpoints, PostgreSQL schema, inventory state transitions and proof tests.
+- `web/`: React storefront, account, checkout handoff and purchase history.
+- `api/`: Fastify HTTP endpoints, PostgreSQL schema, inventory and payment state transitions, and tests.
 - `openspec/`: proposal, design, requirements, acceptance scenarios and task log.
 - `DECISIONS.md` and `AI_LOG.md`: design trade-offs and actual development workflow.
 
-Cut QR receipts, admin, per-player limits, realtime stock delivery, background cleanup, and real payment/refund processing. The UI shows confirmed purchases only; failed/expired outcomes are shown at checkout and do not become orders.
+Out of scope: QR receipts, admin, realtime stock delivery, background cleanup and actual payment/refund processing. A refund-pending order is an accounting and reconciliation state; the demo does not issue a real refund.

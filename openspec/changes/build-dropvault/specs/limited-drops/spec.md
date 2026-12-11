@@ -20,7 +20,7 @@ The API SHALL hold one to three units atomically, never selling and reserving mo
 
 ### Requirement: Release expired holds and confirm orders only by webhook
 
-A pending hold SHALL stop consuming inventory at its expiration instant. A valid success webhook SHALL durably record the provider payment ID, amount and state and SHALL create at most one order for a reservation. A late capture SHALL produce a refund-pending order without consuming inventory.
+A pending hold SHALL stop consuming inventory at its expiration instant. A valid success webhook SHALL durably record the provider payment ID, amount and state and SHALL create at most one order per provider payment and at most one fulfilled order per reservation. A late capture SHALL produce a refund-pending order without consuming inventory.
 
 #### Scenario: Expiration and retry
 
@@ -35,7 +35,6 @@ The API SHALL derive identity from the authenticated session and restrict purcha
 
 - **WHEN** a second player requests purchase history
 - **THEN** no records belonging to the first player are returned
-
 
 ### Requirement: Limit reservations by player and offer
 
