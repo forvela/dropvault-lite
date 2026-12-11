@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool, type PoolClient } from 'pg';
 
@@ -41,17 +41,25 @@ export async function transaction<T>(
   }
 }
 
-export function hashPassword(password: string): string {
+// The callback API runs scrypt off the JavaScript event loop.
+const derivePasswordKey = (password: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 32, (error, key) => (error ? reject(error) : resolve(key)));
+  });
+
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString('hex');
-  return salt + ':' + scryptSync(password, salt, 32).toString('hex');
+  return salt + ':' + (await derivePasswordKey(password, salt)).toString('hex');
 }
-export function checkPassword(password: string, hash: string): boolean {
-  const [salt, encoded] = hash.split(':');
-  return Boolean(
-    salt &&
-    encoded?.length === 64 &&
-    timingSafeEqual(Buffer.from(encoded, 'hex'), scryptSync(password, salt, 32)),
-  );
+export async function checkPassword(password: string, hash: string): Promise<boolean> {
+  const [salt, encoded, extra] = hash.split(':');
+  if (
+    extra !== undefined ||
+    !/^[a-f0-9]{32}$/.test(salt ?? '') ||
+    !/^[a-f0-9]{64}$/.test(encoded ?? '')
+  )
+    return false;
+  return timingSafeEqual(Buffer.from(encoded, 'hex'), await derivePasswordKey(password, salt));
 }
 
 const seedId = (key: string) => {
@@ -68,12 +76,15 @@ const seedId = (key: string) => {
 };
 
 export async function seed(pool: Pool, now: Date) {
+  const players = await Promise.all(
+    ['nova', 'ember'].map(async (name) => ({ name, hash: await hashPassword('demo-dropvault') })),
+  );
   await transaction(pool, async (client) => {
-    for (const name of ['nova', 'ember']) {
+    for (const { name, hash } of players) {
       const email = name + '@dropvault.test';
       await client.query(
         'INSERT INTO players (id,email,password_hash) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING',
-        [seedId(name), email, hashPassword('demo-dropvault')],
+        [seedId(name), email, hash],
       );
     }
     const names = [

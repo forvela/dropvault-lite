@@ -3,6 +3,7 @@ import statics from '@fastify/static';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkPassword } from './db.js';
+import { createLoginRateLimit } from './login-rate-limit.js';
 import {
   DomainError,
   missing,
@@ -64,6 +65,7 @@ const flags = '; HttpOnly; SameSite=Strict; Path=/';
 export async function makeApp(opts: AppOptions) {
   const { pool, sessionSecret, webhookSecret } = opts;
   const clock = opts.clock ?? (() => new Date());
+  const loginRateLimit = createLoginRateLimit();
   const app = Fastify({
     logger: false,
     bodyLimit: 16_384,
@@ -139,13 +141,23 @@ export async function makeApp(opts: AppOptions) {
       },
     },
     async (req, reply) => {
+      const email = req.body.email.trim().toLowerCase();
+      const retryAfter = loginRateLimit(req.ip, email, clock().getTime());
+      if (retryAfter !== null) {
+        reply.header('retry-after', String(retryAfter));
+        throw new DomainError(
+          429,
+          'LOGIN_RATE_LIMITED',
+          'Too many login attempts. Try again shortly.',
+        );
+      }
       const {
         rows: [player],
       } = await pool.query<{ id: string; email: string; password_hash: string }>(
         'SELECT id,email,password_hash FROM players WHERE email=$1',
-        [req.body.email.trim().toLowerCase()],
+        [email],
       );
-      if (!player || !checkPassword(req.body.password, player.password_hash))
+      if (!player || !(await checkPassword(req.body.password, player.password_hash)))
         throw new DomainError(401, 'BAD_LOGIN', 'Incorrect email or password.');
       reply.header(
         'set-cookie',
