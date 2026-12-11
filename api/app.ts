@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import statics from '@fastify/static';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkPassword } from './db.js';
 import { createLoginRateLimit } from './login-rate-limit.js';
@@ -14,7 +14,15 @@ import {
   type Clock,
 } from './inventory.js';
 
-const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+import {
+  parseProviderEvent,
+  uuidPattern,
+  validWebhookSignature,
+  webhookSignature,
+  type CheckoutLink,
+  type CheckoutRequest,
+} from './provider-contract.js';
+
 const uuid = (value: string) => {
   if (!uuidPattern.test(value)) throw missing();
   return value;
@@ -32,11 +40,6 @@ export function sessionCookie(playerId: string, secret: string, now: Date) {
   return 'dv_session=' + value + '.' + mac(secret, value);
 }
 
-type Outcome = 'succeeded' | 'failed';
-type Callback = { reservationId: string; outcome: Outcome };
-export const webhookSignature = (secret: string, p: Callback) =>
-  mac(secret, p.reservationId + ':' + p.outcome);
-
 interface AppOptions {
   pool: Pool;
   sessionSecret: string;
@@ -44,16 +47,9 @@ interface AppOptions {
   holdMs: number;
   clock?: Clock;
   assets?: string;
-  // Production demo uses an actual HTTP round-trip, not a direct state change.
-  sendWebhook?: (payload: Callback, signature: string) => Promise<{ status: string }>;
+  createCheckout?: (checkout: CheckoutRequest) => Promise<CheckoutLink>;
 }
 const idSchema = { type: 'string', pattern: uuidPattern.source };
-const callbackSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['reservationId', 'outcome'],
-  properties: { reservationId: idSchema, outcome: { enum: ['succeeded', 'failed'] } },
-};
 const simple = (properties: object, required: string[]) => ({
   type: 'object',
   additionalProperties: false,
@@ -202,38 +198,61 @@ export async function makeApp(opts: AppOptions) {
     reservation(pool, uuid(req.params.id), requirePlayer(req.headers.cookie), clock),
   );
 
-  app.post<{ Body: Callback }>(
-    '/api/mock-payment',
-    { schema: { body: callbackSchema } },
-    async (req) => {
-      await reservation(pool, req.body.reservationId, requirePlayer(req.headers.cookie), clock);
-      if (!opts.sendWebhook)
+  app.post<{ Body: { reservationId: string } }>(
+    '/api/checkouts',
+    { schema: { body: simple({ reservationId: idSchema }, ['reservationId']) } },
+    async (req, reply) => {
+      const hold = await reservation(
+        pool,
+        req.body.reservationId,
+        requirePlayer(req.headers.cookie),
+        clock,
+      );
+      if (hold.state !== 'pending')
+        throw new DomainError(409, 'HOLD_UNAVAILABLE', 'This reservation is no longer available.');
+      if (!opts.createCheckout)
         throw new DomainError(503, 'PROVIDER_UNAVAILABLE', 'Mock payment is not available.');
-      return opts.sendWebhook(req.body, webhookSignature(webhookSecret, req.body));
+      const checkout = await opts.createCheckout({
+        reservationId: req.body.reservationId,
+        amountCents: hold.unitPriceCents * hold.quantity,
+      });
+      return reply.code(201).send(checkout);
     },
   );
 
-  app.post<{ Body: Callback }>(
-    '/api/payment-webhook',
-    { schema: { body: callbackSchema } },
-    async (req) => {
+  // Scope the byte-preserving parser to one route; the rest of the app still uses Fastify JSON.
+  await app.register(async (webhooks) => {
+    webhooks.removeContentTypeParser('application/json');
+    webhooks.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) =>
+      done(null, body),
+    );
+    webhooks.post<{ Body: Buffer }>('/api/payment-webhook', async (req) => {
+      const raw = req.body;
       if (
-        !validMac(req.headers['x-dropvault-signature'], webhookSignature(webhookSecret, req.body))
+        !Buffer.isBuffer(raw) ||
+        !validWebhookSignature(
+          req.headers['x-dropvault-signature'],
+          webhookSignature(webhookSecret, raw),
+        )
       ) {
         throw new DomainError(401, 'INVALID_SIGNATURE', 'Invalid mock provider signature.');
       }
-      return payment(pool, req.body.reservationId, req.body.outcome, clock);
-    },
-  );
+      const event = parseProviderEvent(raw);
+      if (!event) throw new DomainError(400, 'INVALID_EVENT', 'Invalid payment event.');
+      return payment(pool, event, createHash('sha256').update(raw).digest('hex'), clock);
+    });
+  });
 
   app.get('/api/purchases', async (req) => {
     const playerId = requirePlayer(req.headers.cookie);
     const { rows } = await pool.query(
       `
-      SELECT o.name AS offer,r.quantity,p.confirmed_at AS time,'confirmed'::text AS status,
-        r.id,r.unit_price_cents AS "unitPriceCents"
+      SELECT o.name AS offer,r.quantity,p.confirmed_at AS time,p.status,
+        p.id,r.unit_price_cents AS "unitPriceCents",
+        COALESCE(pay.amount_cents, r.unit_price_cents * r.quantity)::int AS "amountCents"
       FROM orders p JOIN reservations r ON r.id=p.reservation_id JOIN offers o ON o.id=r.offer_id
-      WHERE r.player_id=$1 ORDER BY p.confirmed_at DESC,r.id`,
+      LEFT JOIN payments pay ON pay.provider_payment_id=p.payment_id
+      WHERE r.player_id=$1 ORDER BY p.confirmed_at DESC,p.id`,
       [playerId],
     );
     return { purchases: rows };

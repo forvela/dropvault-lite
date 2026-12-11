@@ -30,6 +30,7 @@ type Purchase = {
   time: string;
   status: string;
   unitPriceCents: number;
+  amountCents: number;
 };
 type View = 'store' | 'purchases' | 'checkout';
 
@@ -112,11 +113,34 @@ function App() {
       api<{ player: Player | null }>('session'),
       api<{ offers: Offer[]; serverNow: string }>('offers'),
     ])
-      .then(([session, data]) => {
+      .then(async ([session, data]) => {
         if (!mounted) return;
         setPlayer(session.player);
         setOffers(data.offers);
         sync(data.serverNow);
+        const url = new URL(window.location.href);
+        const checkout = url.searchParams.get('checkout');
+        if (!checkout || !session.player) return;
+        const returned = await api<Hold>('reservations/' + encodeURIComponent(checkout));
+        if (!mounted) return;
+        sync(returned.serverNow);
+        setHold(returned);
+        if (returned.state === 'completed' || returned.state === 'refund_pending') {
+          const history = await api<{ purchases: Purchase[] }>('purchases');
+          if (!mounted) return;
+          setPurchases(history.purchases);
+          setView('purchases');
+          setNotice(
+            returned.state === 'completed'
+              ? 'Payment confirmed by the provider.'
+              : 'Payment recorded. A refund is pending.',
+          );
+        } else {
+          setView('checkout');
+          if (returned.state === 'declined') setNotice('Payment declined. Units were released.');
+        }
+        url.searchParams.delete('checkout');
+        window.history.replaceState(null, '', url.href);
       })
       .catch((e) => {
         if (mounted) setError(String(e.message));
@@ -207,23 +231,11 @@ function App() {
     });
   }
 
-  function pay(outcome: 'succeeded' | 'failed') {
+  function openProviderCheckout() {
     if (!hold) return;
     void perform(async () => {
-      const data = await api<{ status: string }>('mock-payment', {
-        reservationId: hold.id,
-        outcome,
-      });
-      setHold({ ...hold, state: data.status });
-      if (data.status === 'completed') {
-        const result = await api<{ purchases: Purchase[] }>('purchases');
-        setPurchases(result.purchases);
-        setView('purchases');
-        setNotice('Payment confirmed by the provider.');
-      } else if (data.status === 'expired')
-        setNotice('Payment was too late. No purchase was created.');
-      else setNotice('Payment declined. Units were released.');
-      await catalog();
+      const checkout = await api<{ checkoutUrl: string }>('checkouts', { reservationId: hold.id });
+      window.location.assign(checkout.checkoutUrl);
     });
   }
 
@@ -459,18 +471,17 @@ function App() {
                   ? 'Reservation expired'
                   : hold.state === 'declined'
                     ? 'Payment declined'
-                    : 'Purchase confirmed'}
+                    : hold.state === 'refund_pending'
+                      ? 'Payment recorded. Refund pending.'
+                      : 'Purchase confirmed'}
             </p>
             <p>
               No money is charged. The simulated provider sends a webhook to confirm your purchase.
             </p>
             {hold.state === 'pending' && secs > 0 && (
               <div className="actions">
-                <button className="primary" onClick={() => pay('succeeded')} disabled={busy}>
-                  Simulate success
-                </button>
-                <button onClick={() => pay('failed')} disabled={busy}>
-                  Simulate failure
+                <button className="primary" onClick={openProviderCheckout} disabled={busy}>
+                  Continue to mock provider
                 </button>
               </div>
             )}
@@ -492,9 +503,13 @@ function App() {
                       <small>{showDate(p.time)}</small>
                     </div>
                     <div>
-                      {p.quantity} × {cost(p.unitPriceCents)}
+                      {p.status === 'refund_pending'
+                        ? 'Payment: ' + cost(p.amountCents)
+                        : p.quantity + ' × ' + cost(p.unitPriceCents)}
                     </div>
-                    <span className="badge live">{p.status}</span>
+                    <span className={p.status === 'confirmed' ? 'badge live' : 'badge'}>
+                      {p.status === 'refund_pending' ? 'Refund pending' : p.status}
+                    </span>
                   </li>
                 ))}
               </ul>
